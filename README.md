@@ -90,7 +90,7 @@ Every public function and type, with its documentation, is in the [API reference
 In an app made with `ui new`:
 
 ```bash
-eskiuc add securestore --git https://github.com/eskiu-packages/ui-securestore --rev v0.2.1
+eskiuc add securestore --git https://github.com/eskiu-packages/ui-securestore --rev v0.2.2
 ```
 ## Tests
 

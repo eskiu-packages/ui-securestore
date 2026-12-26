@@ -5,12 +5,18 @@ All notable changes to this package are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-25
+
+### Changed
+
+- Depends on ui 0.9.0.
+
 ### Fixed
 
 - Windows: keys that differ only in case are different keys, as on the other platforms. What
   earlier versions stored is still read.
 
-## [0.2.1] - 2026-12-24
+## [0.2.1]
 
 ### Changed
 
