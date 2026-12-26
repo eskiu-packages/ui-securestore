@@ -63,10 +63,23 @@ static DATA_BLOB entropy(const char *key) {
     return blob;
 }
 
-char *secure_native_get(const char *key) {
-    if (!load()) return NULL;
-    HKEY reg = store(0);
-    wchar_t *name = wide(key);
+// A value's name: the key's bytes in hex, since the registry's names ignore case. Freed by
+// the caller.
+static wchar_t *hexName(const char *key) {
+    size_t n = strlen(key);
+    wchar_t *out = (wchar_t *)malloc(sizeof(wchar_t) * (n * 2 + 5));
+    if (!out) return NULL;
+    wcscpy(out, L"key:");
+    for (size_t i = 0; i < n; i++) {
+        out[4 + i * 2] = L"0123456789abcdef"[(unsigned char)key[i] >> 4];
+        out[5 + i * 2] = L"0123456789abcdef"[(unsigned char)key[i] & 15];
+    }
+    out[4 + n * 2] = 0;
+    return out;
+}
+
+// The secret under `name` when it is `key`'s (it decrypts with no other), or NULL.
+static char *readValue(HKEY reg, const wchar_t *name, const char *key) {
     char *out = NULL;
     BYTE *cipher = NULL;
     DWORD type = 0, size = 0;
@@ -85,8 +98,34 @@ char *secure_native_get(const char *key) {
         }
     }
     free(cipher);
+    return out;
+}
+
+// Versions up to 0.2.1 named the value with the key itself: it goes when it is this key's.
+static void removeOld(HKEY reg, const char *key) {
+    wchar_t *name = wide(key);
+    char *old = readValue(reg, name, key);
+    if (old) {
+        SecureZeroMemory(old, strlen(old));
+        RegDeleteValueW(reg, name);
+    }
+    free(old);
     free(name);
-    if (reg) RegCloseKey(reg);
+}
+
+char *secure_native_get(const char *key) {
+    if (!load()) return NULL;
+    HKEY reg = store(0);
+    if (!reg) return NULL;
+    wchar_t *name = hexName(key);
+    char *out = readValue(reg, name, key);
+    free(name);
+    if (!out) {
+        name = wide(key);
+        out = readValue(reg, name, key);
+        free(name);
+    }
+    RegCloseKey(reg);
     return out;
 }
 
@@ -95,8 +134,9 @@ int secure_native_set(const char *key, const char *value) {
     DATA_BLOB in = {(DWORD)strlen(value), (BYTE *)value}, extra = entropy(key), cipher = {0, NULL};
     if (!protect(&in, L"eskiu securestore", &extra, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &cipher)) return 0;
     HKEY reg = store(1);
-    wchar_t *name = wide(key);
+    wchar_t *name = hexName(key);
     int ok = reg && name && RegSetValueExW(reg, name, 0, REG_BINARY, cipher.pbData, cipher.cbData) == ERROR_SUCCESS;
+    if (ok) removeOld(reg, key);
     LocalFree(cipher.pbData);
     free(name);
     if (reg) RegCloseKey(reg);
@@ -106,9 +146,10 @@ int secure_native_set(const char *key, const char *value) {
 int secure_native_remove(const char *key) {
     HKEY reg = store(0);
     if (!reg) return 1;
-    wchar_t *name = wide(key);
+    wchar_t *name = hexName(key);
     LONG status = name ? RegDeleteValueW(reg, name) : ERROR_OUTOFMEMORY;
     free(name);
+    if (load()) removeOld(reg, key);
     RegCloseKey(reg);
     return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND;
 }
